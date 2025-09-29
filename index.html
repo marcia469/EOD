@@ -138,7 +138,7 @@
 
   <script>
     // === Config for imbalance display in millions ===
-    const IMB_SCALE = 1_000_000; // divide raw $ by this amount
+    let IMB_SCALE = 1; // divide raw $ by this amount
     const IMB_UNIT_SUFFIX = 'mm'; // label suffix
     const numberFmt = new Intl.NumberFormat('en-US');
 
@@ -164,8 +164,43 @@
       reader.readAsText(file);
     });
 
-    function processData(data){
+    
+// ---- Imbalance scaling (auto-detect) ----
+function medianAbsImbalance(rows) {
+  try {
+    const vals = [];
+    for (const r of rows) {
+      for (const k in r) {
+        if (k && k.toLowerCase().startsWith('imb_')) {
+          const v = Number(r[k]);
+          if (!isNaN(v)) vals.push(Math.abs(v));
+        }
+      }
+    }
+    if (!vals.length) return 0;
+    vals.sort((a,b)=>a-b);
+    const mid = Math.floor(vals.length/2);
+    return vals.length % 2 ? vals[mid] : (vals[mid-1] + vals[mid]) / 2;
+  } catch (e) {
+    console.warn('medianAbsImbalance failed:', e);
+    return 0;
+  }
+}
+
+/**
+ * Decide whether to scale dollars -> $mm.
+ * Heuristic: if median(|imb_*|) >= 500,000, treat inputs as raw dollars and divide by 1,000,000.
+ * Otherwise assume values are already in $mm (no scaling).
+ */
+function detectImbScale(rows) {
+  const med = medianAbsImbalance(rows);
+  return med >= 500000 ? 1000000 : 1;
+}
+// -----------------------------------------
+function processData(data){
       allData=data;
+      IMB_SCALE = detectImbScale(data);
+
       createDateControls(data);
       data.forEach(r=>selectedDates.add(r.business_date));
       setupBaselineSelectors();
